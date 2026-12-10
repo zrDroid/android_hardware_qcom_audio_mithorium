@@ -4219,7 +4219,7 @@ static int stop_output_stream(struct stream_out *out)
 
 struct pcm* pcm_open_prepare_helper(unsigned int snd_card, unsigned int pcm_device_id,
                                    unsigned int flags, unsigned int pcm_open_retry_count,
-                                   struct pcm_config *config)
+                                   struct pcm_config *config, struct stream_out *out)
 {
     struct pcm* pcm = NULL;
 
@@ -4242,6 +4242,11 @@ struct pcm* pcm_open_prepare_helper(unsigned int snd_card, unsigned int pcm_devi
     }
 
     if (pcm_is_ready(pcm)) {
+        /* The kernel stores the map on the open substream and uses it at prepare. */
+        if (out != NULL) {
+            platform_set_stream_channel_map(out->dev->platform, out->channel_mask,
+                    pcm_device_id, -1, &out->channel_map_param.channel_map[0]);
+        }
         int ret = pcm_prepare(pcm);
         if (ret < 0) {
             ALOGE("%s: pcm_prepare returned %d", __func__, ret);
@@ -4479,12 +4484,9 @@ int start_output_stream(struct stream_out *out)
             }
         }
 
-        platform_set_stream_channel_map(adev->platform, out->channel_mask,
-               out->pcm_device_id, -1, &out->channel_map_param.channel_map[0]);
-
         out->pcm = pcm_open_prepare_helper(adev->snd_card, out->pcm_device_id,
                                        flags, pcm_open_retry_count,
-                                       &(out->config));
+                                       &(out->config), out);
         if (out->pcm == NULL) {
            ret = -EIO;
            goto error_open;
@@ -4494,7 +4496,7 @@ int start_output_stream(struct stream_out *out)
             adev->haptic_pcm = pcm_open_prepare_helper(adev->snd_card,
                                    adev->haptic_pcm_device_id,
                                    flags, pcm_open_retry_count,
-                                   &(adev->haptics_config));
+                                   &(adev->haptics_config), NULL);
             // failure to open haptics pcm shouldnt stop audio,
             // so do not close audio pcm in case of error
 
